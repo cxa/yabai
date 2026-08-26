@@ -1817,7 +1817,6 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
     }
 
     struct window_node *a_node = view_find_window_node(a_view, a->id);
-    if (a_node->window_count+1 >= NODE_MAX_WINDOW_COUNT) return WINDOW_OP_ERROR_MAX_STACK;
 
     view_stack_window_node(a_node, b);
     window_manager_add_managed_window(wm, b, a_view);

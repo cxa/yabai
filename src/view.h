@@ -148,7 +148,6 @@ struct feedback_window
     CGContextRef context;
 };
 
-#define NODE_MAX_WINDOW_COUNT 32
 struct window_node
 {
     struct area area;
@@ -156,8 +155,8 @@ struct window_node
     struct window_node *left;
     struct window_node *right;
     struct window_node *zoom;
-    uint32_t window_list[NODE_MAX_WINDOW_COUNT];
-    uint32_t window_order[NODE_MAX_WINDOW_COUNT];
+    uint32_t *window_list;
+    uint32_t *window_order;
     int window_count;
     float ratio;
     enum window_node_split split;

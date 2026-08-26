@@ -3,6 +3,36 @@ extern struct display_manager g_display_manager;
 extern struct space_manager g_space_manager;
 extern struct window_manager g_window_manager;
 
+static void window_node_resize_window_list(struct window_node *node, int count)
+{
+    int capacity = count ? count : 1;
+    node->window_list = realloc(node->window_list, sizeof(uint32_t) * capacity);
+    node->window_order = realloc(node->window_order, sizeof(uint32_t) * capacity);
+
+    if (!count) {
+        node->window_list[0] = 0;
+        node->window_order[0] = 0;
+    }
+}
+
+static void window_node_copy_window_list(struct window_node *dst, struct window_node *src)
+{
+    window_node_resize_window_list(dst, src->window_count);
+    if (src->window_count) {
+        memcpy(dst->window_list, src->window_list, sizeof(uint32_t) * src->window_count);
+        memcpy(dst->window_order, src->window_order, sizeof(uint32_t) * src->window_count);
+    }
+    dst->window_count = src->window_count;
+}
+
+static void window_node_reset(struct window_node *node)
+{
+    free(node->window_list);
+    free(node->window_order);
+    memset(node, 0, sizeof(struct window_node));
+    window_node_resize_window_list(node, 0);
+}
+
 #define INSERT_FEEDBACK_WIDTH 2
 #define INSERT_FEEDBACK_RADIUS 9
 void insert_feedback_show(struct window_node *node)
@@ -291,20 +321,18 @@ static void window_node_split(struct view *view, struct window_node *node, struc
                              : view->root;
 
     if (window_node_get_child(node) == CHILD_SECOND) {
-        memcpy(left->window_list, node->window_list, sizeof(uint32_t) * node->window_count);
-        memcpy(left->window_order, node->window_order, sizeof(uint32_t) * node->window_count);
-        left->window_count = node->window_count;
+        window_node_copy_window_list(left, node);
         left->zoom = zoom;
 
+        window_node_resize_window_list(right, 1);
         right->window_list[0] = window->id;
         right->window_order[0] = window->id;
         right->window_count = 1;
     } else {
-        memcpy(right->window_list, node->window_list, sizeof(uint32_t) * node->window_count);
-        memcpy(right->window_order, node->window_order, sizeof(uint32_t) * node->window_count);
-        right->window_count = node->window_count;
+        window_node_copy_window_list(right, node);
         right->zoom = zoom;
 
+        window_node_resize_window_list(left, 1);
         left->window_list[0] = window->id;
         left->window_order[0] = window->id;
         left->window_count = 1;
@@ -313,6 +341,7 @@ static void window_node_split(struct view *view, struct window_node *node, struc
     left->parent  = node;
     right->parent = node;
 
+    window_node_resize_window_list(node, 0);
     node->window_count = 0;
     node->left  = left;
     node->right = right;
@@ -342,6 +371,8 @@ static void window_node_destroy(struct window_node *node)
     }
 
     insert_feedback_destroy(node);
+    free(node->window_list);
+    free(node->window_order);
     free(node);
 }
 
@@ -398,21 +429,17 @@ int window_node_index_of_window(struct window_node *node, uint32_t window_id)
 
 void window_node_swap_window_list(struct window_node *a_node, struct window_node *b_node)
 {
-    uint32_t tmp_window_list[NODE_MAX_WINDOW_COUNT];
-    uint32_t tmp_window_order[NODE_MAX_WINDOW_COUNT];
-    uint32_t tmp_window_count;
+    uint32_t *window_list = a_node->window_list;
+    uint32_t *window_order = a_node->window_order;
+    int window_count = a_node->window_count;
 
-    memcpy(tmp_window_list, a_node->window_list, sizeof(uint32_t) * a_node->window_count);
-    memcpy(tmp_window_order, a_node->window_order, sizeof(uint32_t) * a_node->window_count);
-    tmp_window_count = a_node->window_count;
-
-    memcpy(a_node->window_list, b_node->window_list, sizeof(uint32_t) * b_node->window_count);
-    memcpy(a_node->window_order, b_node->window_order, sizeof(uint32_t) * b_node->window_count);
+    a_node->window_list = b_node->window_list;
+    a_node->window_order = b_node->window_order;
     a_node->window_count = b_node->window_count;
 
-    memcpy(b_node->window_list, tmp_window_list, sizeof(uint32_t) * tmp_window_count);
-    memcpy(b_node->window_order, tmp_window_order, sizeof(uint32_t) * tmp_window_count);
-    b_node->window_count = tmp_window_count;
+    b_node->window_list = window_list;
+    b_node->window_order = window_order;
+    b_node->window_count = window_count;
 
     a_node->zoom = NULL;
     b_node->zoom = NULL;
@@ -653,7 +680,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     if (node == view->root) {
         view->insertion_point = 0;
         insert_feedback_destroy(node);
-        memset(node, 0, sizeof(struct window_node));
+        window_node_reset(node);
         view_update(view);
         return NULL;
     }
@@ -663,10 +690,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
                                ? parent->left
                                : parent->right;
 
-
-    memcpy(parent->window_list, child->window_list, sizeof(uint32_t) * child->window_count);
-    memcpy(parent->window_order, child->window_order, sizeof(uint32_t) * child->window_count);
-    parent->window_count = child->window_count;
+    window_node_copy_window_list(parent, child);
 
     parent->left      = NULL;
     parent->right     = NULL;
@@ -715,6 +739,10 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     }
 
     insert_feedback_destroy(node);
+    free(child->window_list);
+    free(child->window_order);
+    free(node->window_list);
+    free(node->window_order);
     free(child);
     free(node);
 
@@ -730,6 +758,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
 void view_stack_window_node(struct window_node *node, struct window *window)
 {
     int insert_index = node->window_count;
+    window_node_resize_window_list(node, node->window_count + 1);
 
     for (int i = 0; i < node->window_count; ++i) {
         if (node->window_list[i] == node->window_order[0]) {
@@ -752,6 +781,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
 {
     if (!window_node_is_occupied(view->root) &&
         window_node_is_leaf(view->root)) {
+        window_node_resize_window_list(view->root, 1);
         view->root->window_list[0] = window->id;
         view->root->window_order[0] = window->id;
         view->root->window_count = 1;
@@ -990,6 +1020,7 @@ struct view *view_create(uint64_t sid)
 
     view->root = malloc(sizeof(struct window_node));
     memset(view->root, 0, sizeof(struct window_node));
+    window_node_resize_window_list(view->root, 0);
 
     view->sid = sid;
     view->uuid = SLSSpaceCopyName(g_connection, sid);
@@ -1025,7 +1056,7 @@ void view_clear(struct view *view)
         }
 
         insert_feedback_destroy(view->root);
-        memset(view->root, 0, sizeof(struct window_node));
+        window_node_reset(view->root);
         view_update(view);
     }
 }
